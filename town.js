@@ -10,7 +10,7 @@ const stage=$('stage'),ground=$('ground'),ctx=ground.getContext('2d',{alpha:fals
 const key=(x,y)=>(y+256)*512+x+256;
 const idx=p=>key(Math.floor(p.x*2),Math.floor(p.y*2));
 export async function load(connection){
- const {palette,cells:source,revision,points,title,scene}=await connection.json('scene');
+ const {palette,cells:source,revision,points,title,scene,camera:site}=await connection.json('scene');
  document.querySelector('h1').textContent=title||'Янтарный Брод';
  document.title=document.querySelector('h1').textContent+' · BLTClans';
  document.body.dataset.scene=scene||'blt_clans_amberford';
@@ -34,7 +34,8 @@ export async function load(connection){
  let host=null,watching=false;
  mark.visible=streamer.visible=false;
  const me={x:points.plaza[0],y:points.plaza[1],z:0,yaw:Math.PI};
- let gesture='',azimuth=.252,elevation=.75,span=18,overview=false;
+ const entrance=site?site.facing-Math.PI/2:.252;
+ let gesture='',azimuth=entrance,elevation=.75,span=18,overview=false;
  let display=null,waiting=null,last='',idleAt=0,dirty=true;
  let main=null,selected=-1,live=null,controller=false,leader=null;
  const people=new Map();
@@ -129,7 +130,10 @@ export async function load(connection){
    if(waiting||!connection.open)return;
    let [x,y,z]=watching&&host?host:[me.x,me.y,me.z];
    let v=span;
-   if(overview){x=0;y=-5;z=6;v=Math.min(395,Math.max(201,150*innerHeight/innerWidth))}
+   if(overview&&site){
+     x=0;y=0;z=site.base+6.08;
+     v=Math.min(395,site.span*Math.max(.78,.97*innerHeight/innerWidth));
+   }else if(overview){x=0;y=-5;z=6;v=Math.min(395,Math.max(201,150*innerHeight/innerWidth))}
    const view=[x,y,z+.92,azimuth,elevation,v];
    const hash=view.map(n=>n.toFixed(2)).join(',');
    if(dirty||last!==hash){
@@ -193,9 +197,9 @@ export async function load(connection){
  };
  stage.onpointercancel=e=>{touch.delete(e.pointerId);down=null};
  $('stop').onclick=()=>{if(live)input('stop');gesture='';mark.visible=false};
- $('follow').onclick=()=>{watching=overview=false;azimuth=.252;elevation=.75;span=18};
+ $('follow').onclick=()=>{watching=overview=false;azimuth=entrance;elevation=.75;span=18};
  $('watch').onclick=()=>{watching=!!host;overview=false};
- $('overview').onclick=()=>{overview=!overview;watching=false;elevation=overview?1.12:.83;azimuth=overview ? .10 : .252};
+ $('overview').onclick=()=>{overview=!overview;watching=false;elevation=overview?(site ? .61 : 1.12):.83;azimuth=overview?(site?Math.PI/4:.10):entrance};
  $('emotion').onchange=e=>{
    const k=e.target.value;e.target.value='';if(!k)return;
    overview=watching=false;span=Math.min(11,span);
