@@ -10,7 +10,10 @@ const stage=$('stage'),ground=$('ground'),ctx=ground.getContext('2d',{alpha:fals
 const key=(x,y)=>(y+256)*512+x+256;
 const idx=p=>key(Math.floor(p.x*2),Math.floor(p.y*2));
 export async function load(connection){
- const {palette,cells:source,revision,points}=await connection.json('scene');
+ const {palette,cells:source,revision,points,title,scene}=await connection.json('scene');
+ document.querySelector('h1').textContent=title||'Янтарный Брод';
+ document.title=document.querySelector('h1').textContent+' · BLTClans';
+ document.body.dataset.scene=scene||'blt_clans_amberford';
  const cells=new Map(source.map(c=>[key(c[0],c[1]),c]));
  document.body.dataset.revision=revision;document.body.dataset.faces=cells.size;
  function height(p){

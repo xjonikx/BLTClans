@@ -86,7 +86,7 @@ async function connect(token){
     if(reply)break;
  }
  if(!reply)throw Error('Ведущий пока не в резиденции. Войдите, когда он посетит город.');
- if(reply==='unowned')throw Error('У этого аккаунта нет доступного героя в текущей кампании.');
+ if(reply==='unowned')throw Error('У этого аккаунта нет доступного героя в этом городе. В резиденцию могут войти участники её клана.');
  if(reply==='busy')throw Error('Герой уже в городе. Закройте предыдущую вкладку и повторите вход.');
  if(reply==='full')throw Error('Все места заняты. Попробуйте позже.');
  tell('Соединяемся с игрой…');
@@ -95,7 +95,7 @@ async function connect(token){
  if(!bus.open)throw Error('Прямое соединение с игрой недоступно в этой сети.');
  ch.onclose=()=>fail('Связь с резиденцией завершена.');
  pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')fail('Связь с игрой прервана.')};
- tell('Загружаем Янтарный Брод…');
+ tell('Загружаем город…');
  const {load}=await import('./town.js');
  await load(bus);
  if(!leaving){$('gate').hidden=true;$('status').hidden=false;$('status').textContent='Загрузка города…'}
