@@ -9,6 +9,13 @@ function hint(text,ms=2000){
 const stage=$('stage'),ground=$('ground'),ctx=ground.getContext('2d',{alpha:false});
 const key=(x,y)=>(y+256)*512+x+256;
 const idx=p=>key(Math.floor(p.x*2),Math.floor(p.y*2));
+// Same projected size as the mission view in Module/model-view.js.
+// One unit of site.span occupies 'size' pixels in both views.
+function overviewSpan(scene,site,width,height,tilt){
+ const fit=Math.min(width*1.02,height*(1.02+.18*Math.cos(tilt)))*(scene==='blt_clans_vlandia'?1.12:1);
+ const size=Math.min(width*(scene==='blt_clans_sturgia' ? .89 : 1),fit);
+ return Math.min(site.maxSpan||395,site.span*height/size);
+}
 export async function load(connection){
  const {palette,cells:source,revision,points,title,scene,camera:site}=await connection.json('scene');
  document.querySelector('h1').textContent=title||'Янтарный Брод';
@@ -132,7 +139,7 @@ export async function load(connection){
    let v=span;
    if(overview&&site){
      x=0;y=0;z=site.base+6.08;
-     v=Math.min(395,site.span*Math.max(.78,.97*innerHeight/innerWidth));
+     v=overviewSpan(scene,site,innerWidth,innerHeight,elevation);
    }else if(overview){x=0;y=-5;z=6;v=Math.min(395,Math.max(201,150*innerHeight/innerWidth))}
    const view=[x,y,z+.92,azimuth,elevation,v];
    const hash=view.map(n=>n.toFixed(2)).join(',');
@@ -141,7 +148,7 @@ export async function load(connection){
    }else if(!idleAt||t<idleAt)return;
    else idleAt=0;
    const scale=Math.min((idleAt?940:1720)/Math.max(innerWidth,innerHeight),devicePixelRatio*(idleAt?1:1.5));
-   waiting=[...view,Math.max(32,Math.round(innerWidth*scale)),Math.max(32,Math.round(innerHeight*scale)),idleAt?76:93];
+   waiting=[...view,Math.max(32,Math.round(innerWidth*scale)),Math.max(32,Math.round(innerHeight*scale)),idleAt?76:(overview&&site?94:93)];
    connection.frame(waiting).then(present).catch(()=>{waiting=null;dirty=true;hint('Повторная загрузка вида города…')});
  }
  // Intersect the actual navmesh planes, including the inclined road, using the last presented camera.
@@ -199,7 +206,7 @@ export async function load(connection){
  $('stop').onclick=()=>{if(live)input('stop');gesture='';mark.visible=false};
  $('follow').onclick=()=>{watching=overview=false;azimuth=entrance;elevation=.75;span=18};
  $('watch').onclick=()=>{watching=!!host;overview=false};
- $('overview').onclick=()=>{overview=!overview;watching=false;elevation=overview?(site ? .61 : 1.12):.83;azimuth=overview?(site?Math.PI/4:.10):entrance};
+ $('overview').onclick=()=>{overview=!overview;watching=false;elevation=overview?(site ? .61 : 1.12):.83;azimuth=overview?(site ? .785398 : .10):entrance};
  $('emotion').onchange=e=>{
    const k=e.target.value;e.target.value='';if(!k)return;
    overview=watching=false;span=Math.min(11,span);
