@@ -15,9 +15,7 @@ h2{font-weight:400;font-size:clamp(34px,6vw,52px);margin:0 0 20px;text-shadow:0 
 #places{margin:22px auto 0;max-width:400px;display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
 #places button{border:1px solid #af996762;color:#fff4db;min-height:60px;background-color:#162225;text-shadow:0 2px 5px #000;background-size:cover;background-position:center}
 #places button:last-child{grid-column:span 2;min-height:43px}
-#places [data-place=vlandia]{--cover:url('./cities/vlandia.jpg')}
-#places [data-place=empire]{--cover:url('./cities/empire.jpg')}
-#places [data-place=sturgia]{--cover:url('./cities/sturgia.jpg')}
+#places [data-place=home]{--cover:url('./cities/vlandia.jpg')}
 #places [data-place=amberford]{--cover:url('./cities/amberford.jpg')}
 #places button:not(:last-child){min-height:clamp(68px,11vh,99px);background-image:linear-gradient(180deg,#0e18192b,#0d181b38 32%,#0d161ceb 96%),var(--cover);display:flex;align-items:end;justify-content:center;padding:0 4px 10px;line-height:1.04}
 #places button:not(:last-child):hover{filter:brightness(1.14)}

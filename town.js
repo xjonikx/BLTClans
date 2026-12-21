@@ -1,5 +1,5 @@
 import * as T from './vendor/three.js';
-import {makeActor} from './avatars.js?v=8';
+import {makeActor} from './avatars.js?v=9';
 const $=id=>document.getElementById(id);
 let timeout;
 function hint(text,ms=2000){
@@ -101,7 +101,7 @@ export async function load(connection){
    host=packet.host;
    $('watch').hidden=!host;
    $('emotion').disabled=$('stop').disabled=!!live&&!controller;
-   $('state').textContent=local?packet.label:packet.paused?'Игра на паузе':live?(controller?'В городе · '+(guests.length+1):'Наблюдение · '+(guests.length+1)):'Резиденция клана';
+   $('state').textContent=local&&!connection.inMission?packet.label:packet.paused?'Игра на паузе':live?(controller?'В городе · '+(guests.length+1):'Наблюдение · '+(guests.length+1)):'Резиденция клана';
    if(reset){gesture='';mark.visible=false;watching=!!host&&!controller}
    const present=new Set();
    main=null;leader=null;
@@ -250,7 +250,7 @@ export async function load(connection){
       const distance=a.p.distanceTo(a.goal);
       a.p.lerp(a.goal,distance>4?1:Math.min(1,dt*14));
       if(a.model){
-        if(local&&a.playing!==a.motion){
+        if(local&&!connection.inMission&&a.playing!==a.motion){
           a.playing=a.motion;
           a.model.pose(a.motion).then(()=>{if(a===main)document.body.dataset.clip=a.motion}).catch(()=>hint('Анимация недоступна'));
         }

@@ -7,12 +7,6 @@ async function json(url,init={}){
  if(!response.ok)throw Error('Не удалось получить данные города. Повторите вход.');
  return response.json();
 }
-async function outfit(house){
- if(!/^house_[a-zA-Z0-9_-]{1,60}$/.test(house))throw Error('Модель героя недоступна');
- const [row]=await json(cloud+'/rest/v1/blt_house_public?select=manifest&house_id=eq.'+house,{headers:{apikey},cache:'no-store'});
- if(!row?.manifest?.msg?.parts?.civilian?.face)throw Error('У героя пока нет доступной модели. Дождитесь обновления BLTHouse в кампании.');
- return row.manifest;
-}
 // Realtime only invalidates the snapshot. No viewer data or commands travel
 // over the public channel. Reconnect and use periodic sync if WebSocket fails.
 function subscribe(style,wake){
@@ -36,31 +30,37 @@ function subscribe(style,wake){
  open();
  return ()=>{closed=true;clearTimeout(again);clearInterval(pulse);ws?.close()};
 }
-export async function stroll(style,token){
- if(!['amberford','empire','vlandia','sturgia'].includes(style))throw Error('Город недоступен');
- const [data,palette]=await Promise.all([json('./cities/'+style+'.json'),json('./cities/palette.json')]);
- const plan=streets(data.runs),session='walk-'+data.revision;
- data.cells=[...plan.cells.values()];data.palette=palette;
- let ticket,closed=false;
+export async function stroll(style,token,dial){
+ let ticket,closed=false,data;
  async function call(op,body={},auth){
    const headers={apikey,'Content-Type':'application/json'};
    if(auth)headers['X-Twitch']=auth;
    const response=await fetch(cloud+'/functions/v1/bltclans-walk',{...options(),method:'POST',headers,cache:'no-store',keepalive:op==='leave',
-      body:JSON.stringify({op,style,rev:data.revision,ticket,...body})});
+      body:JSON.stringify({op,style,rev:data?.revision,ticket,...body})});
    const result=await response.json();
    if(!response.ok){
      const text=result.error==='revision'?'План города обновился. Перезагрузите страницу.':
-       result.error==='unowned'?'Для прогулки нужен герой с домом BLTHouse в действующей кампании.':
+       result.error==='unowned'?'В кампании не найден доступный герой этого аккаунта. Дождитесь синхронизации с игрой.':
+       result.error==='nohome'?'У клана пока нет доступной резиденции.':
+       result.error==='pending'?'Герой найден. Модуль ещё готовит его внешность. Повторите вход через минуту.':
        result.error==='expired'?'Сеанс завершён. Возможно, герой вошёл в другой вкладке.':
        [401,403].includes(response.status)?'Twitch не подтвердил владельца героя.':'Связь с городом прервалась. Повторяю…';
      throw Object.assign(Error(text),{status:response.status});
    }
    return result;
  }
+ if(style!=='amberford')style=(await call('locate',{},token)).style;
+ if(!['amberford','empire','vlandia','sturgia'].includes(style))throw Error('Город недоступен');
+ const [pack,palette]=await Promise.all([json('./cities/'+style+'.json'),json('./cities/palette.json')]);
+ data=pack;
+ const plan=streets(data.runs),session='walk-'+data.revision;
+ data.cells=[...plan.cells.values()];data.palette=palette;
+ const outfit=requested=>call('resource',{requested});
  const plaza=plan.key(data.points.plaza);
  const joined=await call('enter',{src:plaza},token);token=null;
  ticket=joined.ticket;
- const spot='bltclans.walk.'+joined.house+'.'+data.revision;
+ if(joined.title)data.title=joined.title;
+ const spot='bltclans.walk.'+joined.room+'.'+joined.hero+'.'+data.revision;
  let start;
  try{start=Number(localStorage.getItem(spot))}catch{}
  if(!plan.cells.has(start))start=plaza;
@@ -78,30 +78,63 @@ export async function stroll(style,token){
    }
    start=choice;
  }
- const me=plan.actor(0,start),peers=new Map(),assets=new Map();
+ let me=plan.actor(0,start),peers=new Map(),assets=new Map();
  let own;
- try{own=await outfit(joined.house)}
+ try{own=await outfit(joined.model)}
  catch(e){call('leave').catch(()=>{});throw e}
  function read(path){
    if(!/^models\/[0-9a-f]{64}\.bin$/.test(path))throw Error('Некорректная модель');
-   if(!assets.has(path))assets.set(path,fetch(cloud+'/storage/v1/object/public/blt-models/'+path.slice(7),options())
-     .then(r=>{if(!r.ok)throw Error('Модель недоступна');return r.arrayBuffer()})
+   if(!assets.has(path))assets.set(path,call('resource',{requested:path.slice(7)})
+     .then(({payload})=>Uint8Array.from(atob(payload),c=>c.charCodeAt(0)).buffer)
      .catch(e=>{assets.delete(path);throw e}));
    return assets.get(path);
  }
  let listener,dirty=true,last=0,seq=0,latest=0,refreshTimer,heartbeat,disconnect;
  let pending=null,inFlight=false,needsSync=false,online=true,retryAt=0;
+ let mission=null,channel=null,attempt=null,announced=null,retry=0,landed=start,stamp=0;
+ function detach(){
+   attempt?.abort();attempt=null;channel=null;
+   if(mission){
+     mission=null;me=plan.actor(0,landed);dirty=true;
+     if(!closed)move('stop');
+   }
+ }
+ async function attach(sid){
+   const controller=attempt=new AbortController();
+   stamp=performance.now();
+   try{
+     const bus=await dial(offer=>call('attach',{sid,offer,src:plan.key(me.row.pos)}),controller.signal);
+     if(closed||attempt!==controller)return;
+     channel=bus;stamp=performance.now();
+     bus.subscribe(packet=>{
+       if(closed||attempt!==controller||packet.session!==sid||!packet.host)return;
+       const row=packet.guests?.find(x=>x.slot===packet.mine);
+       if(!row)return;
+       stamp=performance.now();
+       const key=plan.key(row.pos);
+       if(plan.cells.has(key))landed=key;
+       if(!mission){mission=bus;pending=null}
+       listener(packet);
+     });
+   }catch{
+     if(attempt===controller){detach();retry=performance.now()+12000;dirty=true}
+   }
+ }
  function save(){
-   try{localStorage.setItem(spot,plan.key(me.row.pos))}catch{}
+   try{localStorage.setItem(spot,mission?landed:plan.key(me.row.pos))}catch{}
  }
  function close(){
    if(closed)return;
-   closed=true;save();disconnect?.();clearTimeout(refreshTimer);clearInterval(heartbeat);
+   closed=true;save();detach();disconnect?.();clearTimeout(refreshTimer);clearInterval(heartbeat);
    return call('leave').catch(()=>{});
  }
  function receive(snapshot){
    if(snapshot.time<latest||closed)return;
    latest=snapshot.time;
+   if(announced!==snapshot.live){
+     announced=snapshot.live;retry=0;
+     detach();
+   }
    const ids=new Set();
    for(const p of snapshot.others){
      if(!plan.cells.has(p.src)||!plan.cells.has(p.dst))continue;
@@ -112,7 +145,7 @@ export async function stroll(style,token){
      if(!a||Math.hypot(a.row.pos[0]-plan.centre(p.src)[0],a.row.pos[1]-plan.centre(p.src)[1])>1.3||p.action!=='walk'){
        a=plan.actor(p.id,p.src);peers.set(p.id,a);
      }
-     a.house=p.house;a.seq=p.seq;
+     a.model=p.model;a.seq=p.seq;
      if(p.action==='walk'||p.action==='crouch'||p.age<5.5)a.command(command,p.dst);
      if(p.action==='walk')a.tick(Math.min(p.age,400));
    }
@@ -150,33 +183,42 @@ export async function stroll(style,token){
  addEventListener('pagehide',close);
  addEventListener('pageshow',e=>{if(e.persisted)location.replace('./')});
  return {
-   local:true,open:true,read,close,
+   local:true,open:true,close,
+   get inMission(){return !!mission},
+   read(path){return mission?mission.read(path):read(path)},
    json(path){
      if(path==='scene')return data;
+     if(mission)return mission.json(path);
      if(path==='actor/0')return own;
-     if(path.startsWith('actor/')&&peers.has(path.slice(6)))return outfit(peers.get(path.slice(6)).house);
+     if(path.startsWith('actor/')&&peers.has(path.slice(6)))return outfit(peers.get(path.slice(6)).model);
      throw Error('Нет такого персонажа');
    },
-   send({action,cell}){
+   send({action,cell,session:id}){
+     if(mission)return mission.send({action,cell,session:id});
      if(!me.command(action,cell)){listener({error:'Проход закрыт'});return}
      move(action,cell);dirty=true;
    },
    subscribe(fn){
      listener=fn;
      disconnect=subscribe(style,wake);
-     heartbeat=setInterval(wake,13000);
+     heartbeat=setInterval(wake,9000);
      if(start!==plaza)move('stop');
    },
    step(dt){
      if(closed)return;
      const now=performance.now();
+     if(channel&&(!channel.open||now-stamp>10000)){
+       detach();retry=now+4000;wake();
+     }
+     if(mission)return;
+     if(announced&&dial&&!attempt&&now>=retry&&online)attach(announced);
      if(me.tick(dt))dirty=true;
      for(const p of peers.values())if(p.tick(dt))dirty=true;
      if(dirty||now-last>1200){
        if(now-last>1200){save();last=now}
        dirty=false;
        const guests=[me.row,...Array.from(peers.values(),a=>a.row)];
-       listener({session,mine:0,guests,label:online?'На прогулке · '+guests.length:'Восстанавливаем связь…'});
+       listener({session,mine:0,guests,label:!online?'Восстанавливаем связь…':attempt?'Подключаемся к ведущему…':announced?'Прогулка · повторяем подключение к игре':(joined.title||'На прогулке')+' · '+guests.length});
      }
    }
  };

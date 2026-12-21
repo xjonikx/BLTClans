@@ -1,4 +1,3 @@
-// Rig, skinning, outfit assembly and skin palette adapted from BLTHouse house3d/viewer.js.
 import * as T from './vendor/three.js';
 import {GLTFLoader} from './vendor/loader.js';
 const loader=new GLTFLoader();
@@ -180,15 +179,6 @@ export function rigPlayer(rig){
 }
 const motionFiles={clap:'applauder',dance:'tavern_dance_norse',surprise:'convo_greeting_surprise',taunt:'taunts_5',
   crouch:'crouch_idle',cheer:'cheering',walk:'walk_forward_unarmed',greet:'greetings_front_villager'};
-const motions=new Map();
-async function motion(key){
- if(!Object.hasOwn(motionFiles,key))throw Error('Неизвестный жест');
- if(!motions.has(key)){
-   const url='../BLTHouse/house3d/room/motion-anim_'+motionFiles[key]+'.glb';
-   motions.set(key,loader.loadAsync(url).then(model=>model.animations[0]).catch(e=>{motions.delete(key);throw e}));
- }
- return motions.get(key);
-}
 export async function makeActor(manifest,read,palette){
  const {msg,assets}=manifest;
  const loaded=await Promise.all(Object.entries(msg.parts.civilian).map(async([k,id])=>{
@@ -201,13 +191,13 @@ export async function makeActor(manifest,read,palette){
  const root=new T.Group();root.add(group);
  const live=rigPlayer(rig);
  const mix=new T.AnimationMixer(hero.scene);
- const clip=hero.animations.find(c=>c.name.includes('idle'))||hero.animations[0];
+ const clip=hero.animations.find(c=>c.name.includes('unarmed_stand_idle'))||hero.animations[0];
  let playing=clip&&mix.clipAction(clip).play(),current='idle',closed=false;
  async function pose(key){
    if(key===current||closed)return;
    current=key;
    let next;
-   try{next=key==='idle'?clip:await motion(key)}
+   try{next=key==='idle'?clip:hero.animations.find(c=>c.name==='anim_'+motionFiles[key])||clip}
    catch(e){if(current===key){current='';await pose('idle');throw e}return}
    if(closed||current!==key||!next)return;
    playing?.fadeOut(.16);

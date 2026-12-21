@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);
 const stateKey='bltclans.oauth.state';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const tell=text=>$('message').textContent=text;
-let place='vlandia';
+let place='home';
 const intro=$('message').textContent,description=$('detail').textContent;
 function choose(value){
  place=value;
@@ -85,13 +85,46 @@ function transport(ch){
    }
  };
 }
+async function prepare(peer){
+ await peer.setLocalDescription(await peer.createOffer());
+ if(peer.iceGatheringState==='complete')return;
+ await new Promise(resolve=>{
+   const done=()=>{clearTimeout(timer);peer.removeEventListener('icegatheringstatechange',changed);resolve()};
+   const changed=()=>{if(peer.iceGatheringState==='complete')done()};
+   const timer=setTimeout(done,3600);
+   peer.addEventListener('icegatheringstatechange',changed);
+   changed();
+ });
+}
+async function automatic(offer,signal){
+ const peer=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
+ const ch=peer.createDataChannel('city'),bus=transport(ch);
+ let pulse;
+ const stop=()=>{clearInterval(pulse);bus.send({leave:true});peer.close()};
+ signal.addEventListener('abort',stop,{once:true});
+ try{
+   await prepare(peer);
+   signal.throwIfAborted();
+   const {id,ticket}=await offer(peer.localDescription.sdp);
+   let reply;
+   for(let i=0;i<17&&!reply;i++){
+     await wait(1000);signal.throwIfAborted();
+     ({reply}=await post({op:'result',id,ticket}));
+   }
+   if(!reply?.startsWith('v=0'))throw Error('Город занят');
+   await peer.setRemoteDescription({sdp:reply,type:'answer'});
+   for(let i=0;i<150&&!bus.open;i++){signal.throwIfAborted();await wait(100)}
+   if(!bus.open)throw Error('Нет соединения');
+   pulse=setInterval(()=>bus.send({ping:true}),1800);
+   return bus;
+ }catch(e){stop();throw e}
+}
 async function connect(token,original){
  $('login').hidden=true;tell('Проверяем владельца героя…');
  pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
  const ch=channel=pc.createDataChannel('city'),bus=transport(ch);
  const beat=setInterval(()=>{if(bus.open)bus.send({ping:true});else if(leaving)clearInterval(beat)},1800);
- await pc.setLocalDescription(await pc.createOffer());
- for(let i=0;i<36&&pc.iceGatheringState!=='complete';i++)await wait(100);
+ await prepare(pc);
  const {id,ticket}=await post({op:'join',offer:pc.localDescription.sdp},token);
  token=null;
  tell('Ожидаем ответ из резиденции…');
@@ -113,7 +146,7 @@ async function connect(token,original){
  pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')fail('Связь с игрой прервана.')};
  tell('Загружаем город…');
  bus.original=original;
- const {load}=await import('./town.js?v=8.2');
+ const {load}=await import('./town.js?v=9');
  await load(bus);
  if(!leaving){$('gate').hidden=true;$('status').hidden=false;$('status').textContent='Загрузка города…'}
 }
@@ -129,11 +162,11 @@ async function begin(){
  choose(saved.place||'live');
  $('places').hidden=$('detail').hidden=true;
  if(place==='live')return connect(token,saved.original);
- $('login').hidden=true;tell('Проверяем владельца героя в BLTHouse…');
- const {stroll}=await import('./walk.js?v=8.1');
- const bus=tour=await stroll(place,token);
+ $('login').hidden=true;tell('Проверяем владельца героя в кампании…');
+ const {stroll}=await import('./walk.js?v=9');
+ const bus=tour=await stroll(place,token,automatic);
  tell('Загружаем улицы и здания…');
- const {load}=await import('./town.js?v=8.2');
+ const {load}=await import('./town.js?v=9');
  try{await load(bus)}catch(e){bus.close();throw e}
  $('gate').hidden=true;
 }
