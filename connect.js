@@ -14,7 +14,7 @@ function choose(value){
  $('detail').textContent=place==='live'?'Прямое соединение с Bannerlord · Нужна активная миссия':description;
 }
 for(const b of $('places').children)b.onclick=()=>choose(b.dataset.place);
-let pc,channel,leaving=false;
+let pc,channel,leaving=false,tour;
 function leave(){leaving=true;if(channel?.readyState==="open")channel.send(JSON.stringify({leave:true}));pc?.close()}
 function fail(text){
  if(leaving)return;
@@ -31,7 +31,12 @@ $('login').onclick=()=>{
    response_type:'token',scope:'',state,force_verify:'true'});
  location.replace('https://id.twitch.tv/oauth2/authorize?'+params);
 };
-$('leave').onclick=()=>{leave();location.replace('./')};
+$('leave').onclick=async()=>{
+ $('leave').disabled=true;
+ leave();
+ if(tour)await Promise.race([tour.close(),wait(2200)]);
+ location.replace('./');
+};
 addEventListener('pagehide',leave);
 async function post(data,token){
  const headers={'Content-Type':'application/json'};
@@ -125,8 +130,8 @@ async function begin(){
  $('places').hidden=$('detail').hidden=true;
  if(place==='live')return connect(token,saved.original);
  $('login').hidden=true;tell('Проверяем владельца героя в BLTHouse…');
- const {stroll}=await import('./walk.js');
- const bus=await stroll(place,token);
+ const {stroll}=await import('./walk.js?v=8.1');
+ const bus=tour=await stroll(place,token);
  tell('Загружаем улицы и здания…');
  const {load}=await import('./town.js?v=8');
  try{await load(bus)}catch(e){bus.close();throw e}

@@ -97,7 +97,7 @@ export async function stroll(style,token){
  function close(){
    if(closed)return;
    closed=true;save();disconnect?.();clearTimeout(refreshTimer);clearInterval(heartbeat);
-   call('leave').catch(()=>{});
+   return call('leave').catch(()=>{});
  }
  function receive(snapshot){
    if(snapshot.time<latest||closed)return;
