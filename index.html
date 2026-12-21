@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru"><head><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://lqtamumrzdlspcxfldjj.supabase.co wss://lqtamumrzdlspcxfldjj.supabase.co blob: data:; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Города кланов · BLTClans</title><link rel="stylesheet" href="./city.css?v=9">
+<title>Города кланов · BLTClans</title><link rel="stylesheet" href="./city.css?v=10">
 </head><body>
 <canvas id="ground"></canvas><canvas id="stage" aria-label="Город клана"></canvas>
 <header><div class="seal"><svg viewBox="0 0 42 46" width="38" height="43" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 5L21 2L39 5V24Q38 36 21 44Q4 36 3 24Z"/><path d="M11 29V17H9V12H12V15H15V12H18V17H16V21H26V17H24V12H27V15H30V12H33V17H31V29M10 29H18V26A3 3 0 0 1 24 26V29H32M15 33H27M20 37H22"/></svg></div>
@@ -14,16 +14,21 @@
 <path d="M21 75h82M24 80h25V67c0-6 7-14 13-16 6 2 13 10 13 16v13h25M30 74V47h-3V34h5v6h6v-6h5v6h5v-6h5v13h-3v7M74 54v-7h-3V34h5v6h6v-6h5v6h6v-6h5v13h-3v27M27 47h26m18 0h27M55 44h14M62 43V18l16 5-16 5M38 61v-7m48 7v-7M41 88l21 8 21-8M51 87l11 4 11-4"/>
 </svg>
 <p class="subtitle">BLTClans</p><h2>Города кланов</h2>
-<p id="message" role="status">Войдите через Twitch своим героем кампании. Город доступен и между стримами.</p>
-<div id="places" role="group" aria-label="Режим посещения">
-<button data-place="home" aria-pressed="true">Моя резиденция</button>
+<p id="message" role="status">Выберите место и войдите своим героем кампании.</p>
+<div id="places" role="group" aria-label="Место встречи">
+<div id="clanTile"><button id="clan" data-place="home" aria-pressed="true" aria-describedby="clanHint">Мой клан</button>
+<span id="clanHint" role="tooltip" hidden>Нужно быть в клане</span></div>
 <button data-place="amberford" aria-pressed="false">Янтарный Брод</button>
-<button data-place="live" aria-pressed="false">Войти в игру к ведущему</button>
 </div>
-<label id="graphics" hidden><input type="checkbox" id="original"> Получать вид города с компьютера ведущего</label>
+<div class="presence"><span id="gameStatus" role="status">Проверяем связь с игрой…</span>
+<p id="sync" class="note">Последняя синхронизация сохранения —</p></div>
 <button id="login">Войти через Twitch</button>
-<p class="note" id="detail">Когда ведущий посетит ваш город, вы подключитесь к игре автоматически.</p>
-<a href="https://xjonikx.github.io/BLTClans/campaign-map.html" id="map" rel="noopener noreferrer" target="_blank">Карта кампании ↗</a>
+<div class="maps"><label for="campaign">Карта кампании</label>
+<select id="campaign" aria-label="Карта кампании">
+<option value="native">Native</option><option value="rot" selected>ROT</option><option value="taom">TAOM</option>
+</select>
+<a href="./campaign-map.html" id="map" rel="noopener noreferrer" target="_blank">Открыть ↗</a></div>
+<p class="note" role="status" id="mapHint" hidden></p>
 </section>
 </main>
 <nav id="commands" hidden>
@@ -37,5 +42,5 @@
 <option value="taunt">Вызвать на бой</option><option value="crouch">Присесть</option></select>
 <button id="stop" title="Прервать движение или эмоцию">Стоп</button>
 <button id="leave">Выйти</button></nav>
-<script type="module" src="./connect.js?v=9"></script>
+<script type="module" src="./connect.js?v=10"></script>
 </body></html>

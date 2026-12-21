@@ -41,11 +41,12 @@ export async function stroll(style,token,dial){
    if(!response.ok){
      const text=result.error==='revision'?'План города обновился. Перезагрузите страницу.':
        result.error==='unowned'?'В кампании не найден доступный герой этого аккаунта. Дождитесь синхронизации с игрой.':
+       result.error==='noclan'?'Нужно быть в клане.':
        result.error==='nohome'?'У клана пока нет доступной резиденции.':
        result.error==='pending'?'Герой найден. Модуль ещё готовит его внешность. Повторите вход через минуту.':
        result.error==='expired'?'Сеанс завершён. Возможно, герой вошёл в другой вкладке.':
        [401,403].includes(response.status)?'Twitch не подтвердил владельца героя.':'Связь с городом прервалась. Повторяю…';
-     throw Object.assign(Error(text),{status:response.status});
+     throw Object.assign(Error(text),{status:response.status,reason:result.error});
    }
    return result;
  }

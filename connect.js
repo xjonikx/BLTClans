@@ -4,40 +4,52 @@ const $=id=>document.getElementById(id);
 const stateKey='bltclans.oauth.state';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const tell=text=>$('message').textContent=text;
-let place='home';
-const intro=$('message').textContent,description=$('detail').textContent;
+let place='home',tour,leaving=false,loading=false;
+let retryToken=null;
+const intro=$('message').textContent;
+const choices=[...$('places').querySelectorAll('button')];
 function choose(value){
- place=value;
- $('graphics').hidden=place!=='live';
- for(const b of $('places').children)b.setAttribute('aria-pressed',String(b.dataset.place===place));
- tell(place==='live'?'Присоединитесь к ведущему, когда он посетит Янтарный Брод или резиденцию вашего клана.':intro);
- $('detail').textContent=place==='live'?'Прямое соединение с Bannerlord · Нужна активная миссия':description;
+ place=value==='amberford'?'amberford':'home';
+ for(const b of choices)b.setAttribute('aria-pressed',String(b.dataset.place===place));
+ tell(intro);
 }
-for(const b of $('places').children)b.onclick=()=>choose(b.dataset.place);
-let pc,channel,leaving=false,tour;
-function leave(){leaving=true;if(channel?.readyState==="open")channel.send(JSON.stringify({leave:true}));pc?.close()}
-function fail(text){
+for(const b of choices)b.onclick=()=>choose(b.dataset.place);
+function denied(reason){
+ const locked=['noclan','nohome','unowned'].includes(reason);
+ $('clan').disabled=locked;
+ $('clanHint').hidden=!locked;
+ if(!locked){$('clanTile').removeAttribute('tabindex');return}
+ $('clanHint').textContent=reason==='noclan'?'Нужно быть в клане':reason==='nohome'?'У клана пока нет доступной резиденции':'Сначала нужен герой в кампании';
+ $('clanTile').tabIndex=0;
+ $('clanTile').setAttribute('aria-describedby','clanHint');
+ choose('amberford');
+}
+function fail(error){
  if(leaving)return;
- leaving=true;
- pc?.close();$('commands').hidden=$('status').hidden=true;
- $('gate').hidden=false;$('login').hidden=false;
- $('places').hidden=$('detail').hidden=false;
- tell(text);
+ loading=false;
+ $('commands').hidden=$('status').hidden=true;
+ $('gate').hidden=$('login').hidden=$('places').hidden=false;
+ denied(error.reason);
+ tell(error.message||'Ошибка подключения');
 }
 $('login').onclick=()=>{
+ if(loading)return;
+ if(retryToken&&place==='amberford'){
+   const key=retryToken;retryToken=null;return enter(key).catch(fail);
+ }
  const state=crypto.randomUUID();
- sessionStorage.setItem(stateKey,JSON.stringify({state,time:Date.now(),place,original:$('original').checked}));
+ sessionStorage.setItem(stateKey,JSON.stringify({state,time:Date.now(),place}));
  const params=new URLSearchParams({client_id:'jikzu97y2o467loo3th2ggw4ihi8xe',redirect_uri:redirect,
    response_type:'token',scope:'',state,force_verify:'true'});
  location.replace('https://id.twitch.tv/oauth2/authorize?'+params);
 };
 $('leave').onclick=async()=>{
  $('leave').disabled=true;
- leave();
+ leaving=true;
  if(tour)await Promise.race([tour.close(),wait(2200)]);
  location.replace('./');
 };
-addEventListener('pagehide',leave);
+
 async function post(data,token){
  const headers={'Content-Type':'application/json'};
  if(token)headers['X-Twitch']=token;
@@ -119,36 +131,66 @@ async function automatic(offer,signal){
    return bus;
  }catch(e){stop();throw e}
 }
-async function connect(token,original){
- $('login').hidden=true;tell('Проверяем владельца героя…');
- pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
- const ch=channel=pc.createDataChannel('city'),bus=transport(ch);
- const beat=setInterval(()=>{if(bus.open)bus.send({ping:true});else if(leaving)clearInterval(beat)},1800);
- await prepare(pc);
- const {id,ticket}=await post({op:'join',offer:pc.localDescription.sdp},token);
- token=null;
- tell('Ожидаем ответ из резиденции…');
- let reply;
- for(let i=0;i<18;i++){
-    await wait(i<4?800:1400);
-    ({reply}=await post({op:'result',id,ticket}));
-    if(reply)break;
+let statusRunning=false,mapChanged=false,lastProfile='';
+async function status(){
+ if(statusRunning||$('gate').hidden)return;
+ statusRunning=true;
+ const line=$('gameStatus');
+ try{
+   const info=await post({op:'presence'});
+   if(typeof info.online!=='boolean')throw Error();
+   line.dataset.online=String(info.online);
+   line.textContent=info.online?'Игра онлайн':'Игра офлайн';
+   $('sync').textContent=info.synced?'Последняя синхронизация сохранения · '+new Date(info.synced).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}):'Сохранение ещё не синхронизировано';
+   if(!mapChanged&&info.profile&&info.profile!==lastProfile&&/^(rot|native|taom|mod-[a-z0-9-]{1,39})$/.test(info.profile)){
+     lastProfile=info.profile;
+     const menu=$('campaign');
+     if(![...menu.options].some(o=>o.value===lastProfile))menu.add(new Option(lastProfile.slice(4,-11).toUpperCase(),lastProfile));
+     menu.value=lastProfile;selectMap();
+   }
+ }catch{
+   delete line.dataset.online;line.textContent='Статус игры недоступен';
+ }finally{statusRunning=false}
+}
+let generation=0;
+async function selectMap(){
+ const seq=++generation,id=$('campaign').value;
+ const url=id==='rot'?'./campaign-map.html':'./campaign-map-'+id+'.html';
+ const link=$('map'),note=$('mapHint');
+ note.hidden=true;
+ link.removeAttribute('href');link.setAttribute('aria-disabled','true');link.textContent='Проверяем…';
+ try{
+   if(id!=='rot'){
+     const res=await fetch(url.replace('.html','.version.js'),{cache:'no-store',signal:AbortSignal.timeout(9000)});
+     if(seq!==generation)return;
+     if(res.status===404){link.textContent='Ожидает карту';note.textContent='Карта появится после первого экспорта из '+$('campaign').selectedOptions[0].textContent+'.';note.hidden=false;return}
+     if(!res.ok||!(await res.text()).includes("'ready'"))throw Error();
+   }
+   if(seq!==generation)return;
+   link.href=url;link.removeAttribute('aria-disabled');link.textContent='Открыть ↗';
+ }catch{if(seq===generation)link.textContent='Нет связи'}
+}
+$('campaign').onchange=()=>{mapChanged=true;selectMap()};
+selectMap();status();
+setInterval(()=>{if(!document.hidden&&!$('gate').hidden){status();if(!$('map').hasAttribute('href'))selectMap()}},25000);
+async function enter(token){
+ loading=true;
+ $('login').hidden=$('places').hidden=true;
+ tell('Проверяем владельца героя в кампании…');
+ const {stroll}=await import('./walk.js?v=10');
+ let bus;
+ try{bus=tour=await stroll(place,token,automatic)}
+ catch(e){
+   if(['noclan','nohome'].includes(e.reason)){
+     retryToken=token;setTimeout(()=>{retryToken=null},120000);
+     $('login').textContent='Войти в Янтарный Брод';
+   }else $('login').textContent='Войти через Twitch';
+   throw e;
  }
- if(!reply)throw Error('Ведущий пока не в резиденции. Войдите, когда он посетит город.');
- if(reply==='unowned')throw Error('У этого аккаунта нет доступного героя в этом городе. В резиденцию могут войти участники её клана.');
- if(reply==='busy')throw Error('Герой уже в городе. Закройте предыдущую вкладку и повторите вход.');
- if(reply==='full')throw Error('Все места заняты. Попробуйте позже.');
- tell('Соединяемся с игрой…');
- await pc.setRemoteDescription({sdp:reply,type:'answer'});
- for(let i=0;i<150&&ch.readyState!=='open';i++)await wait(100);
- if(!bus.open)throw Error('Прямое соединение с игрой недоступно в этой сети.');
- ch.onclose=()=>fail('Связь с резиденцией завершена.');
- pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')fail('Связь с игрой прервана.')};
- tell('Загружаем город…');
- bus.original=original;
+ tell('Загружаем улицы и здания…');
  const {load}=await import('./town.js?v=9');
- await load(bus);
- if(!leaving){$('gate').hidden=true;$('status').hidden=false;$('status').textContent='Загрузка города…'}
+ try{await load(bus)}catch(e){bus.close();throw e}
+ $('gate').hidden=true;
 }
 async function begin(){
  if(!location.hash&&!location.search)return;
@@ -159,15 +201,7 @@ async function begin(){
  if(!saved||saved.state!==params.get('state')||Date.now()-saved.time>600000)throw Error('Срок входа истёк. Начните заново.');
  const token=params.get('access_token');
  if(!token)throw Error('Вход через Twitch отменён.');
- choose(saved.place||'live');
- $('places').hidden=$('detail').hidden=true;
- if(place==='live')return connect(token,saved.original);
- $('login').hidden=true;tell('Проверяем владельца героя в кампании…');
- const {stroll}=await import('./walk.js?v=9');
- const bus=tour=await stroll(place,token,automatic);
- tell('Загружаем улицы и здания…');
- const {load}=await import('./town.js?v=9');
- try{await load(bus)}catch(e){bus.close();throw e}
- $('gate').hidden=true;
+ choose(saved.place);
+ return enter(token);
 }
-begin().catch(e=>fail(e.message||'Ошибка подключения'));
+begin().catch(fail);

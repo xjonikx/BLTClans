@@ -1,2 +1,2 @@
-campaign-map.html -text
-campaign-map.version.js -text
+campaign-map*.html -text
+campaign-map*.version.js -text
