@@ -14,7 +14,7 @@
 <path d="M21 75h82M24 80h25V67c0-6 7-14 13-16 6 2 13 10 13 16v13h25M30 74V47h-3V34h5v6h6v-6h5v6h5v-6h5v13h-3v7M74 54v-7h-3V34h5v6h6v-6h5v6h6v-6h5v13h-3v27M27 47h26m18 0h27M55 44h14M62 43V18l16 5-16 5M38 61v-7m48 7v-7M41 88l21 8 21-8M51 87l11 4 11-4"/>
 </svg>
 <p class="subtitle">BLTClans</p><h2>Города кланов</h2>
-<p id="message" role="status">Выберите место и войдите своим героем кампании.</p>
+<p id="message" role="status">Выберите мод и место встречи. Входите через Twitch владельца героя.</p>
 <div id="places" role="group" aria-label="Место встречи">
 <div id="clanTile"><button id="clan" data-place="home" aria-pressed="true" aria-describedby="clanHint">Мой клан</button>
 <span id="clanHint" role="tooltip" hidden>Нужно быть в клане</span></div>
@@ -23,8 +23,8 @@
 <div class="presence"><span id="gameStatus" role="status">Проверяем связь с игрой…</span>
 <p id="sync" class="note">Последняя синхронизация сохранения —</p></div>
 <button id="login">Войти через Twitch</button>
-<div class="maps"><label for="campaign">Карта кампании</label>
-<select id="campaign" aria-label="Карта кампании">
+<div class="maps"><label for="campaign">Герой и карта</label>
+<select id="campaign" aria-label="Герой и карта">
 <option value="native">Native</option><option value="rot" selected>ROT</option><option value="taom">TAOM</option>
 </select>
 <a href="./campaign-map.html" id="map" rel="noopener noreferrer" target="_blank">Открыть ↗</a></div>
@@ -42,5 +42,5 @@
 <option value="taunt">Вызвать на бой</option><option value="crouch">Присесть</option></select>
 <button id="stop" title="Прервать движение или эмоцию">Стоп</button>
 <button id="leave">Выйти</button></nav>
-<script type="module" src="./connect.js?v=10"></script>
+<script type="module" src="./connect.js?v=11"></script>
 </body></html>

@@ -30,23 +30,31 @@ function subscribe(style,wake){
  open();
  return ()=>{closed=true;clearTimeout(again);clearInterval(pulse);ws?.close()};
 }
-export async function stroll(style,token,dial){
+export async function stroll(style,token,dial,profile){
  let ticket,closed=false,data;
  async function call(op,body={},auth){
    const headers={apikey,'Content-Type':'application/json'};
    if(auth)headers['X-Twitch']=auth;
    const response=await fetch(cloud+'/functions/v1/bltclans-walk',{...options(),method:'POST',headers,cache:'no-store',keepalive:op==='leave',
-      body:JSON.stringify({op,style,rev:data?.revision,ticket,...body})});
+      body:JSON.stringify({op,style,rev:data?.revision,ticket,...body,...(auth?{profile}:{})})});
    const result=await response.json();
    if(!response.ok){
      const text=result.error==='revision'?'План города обновился. Перезагрузите страницу.':
-       result.error==='unowned'?'В кампании не найден доступный герой этого аккаунта. Дождитесь синхронизации с игрой.':
+       result.error==='unsynced'?'Ведущему нужно один раз открыть эту кампанию с BLTClans и дождаться синхронизации на карте мира.':
+       result.error==='empty'?'Кампания загружена, но в ней пока нет героев зрителей.':
+       result.error==='unowned'?'У этого Twitch-аккаунта нет героя в выбранной кампании. Проверьте выбор мода.':
+       result.error==='conflict'?'Этот логин уже связан с другим Twitch-аккаунтом. Обратитесь к ведущему.':
+       result.error==='prisoner'?'Герой в плену. Войти можно после освобождения.':
+       result.error==='inactive'?'Герой временно недоступен в игре.':
+       result.error==='child'?'Герой ещё не достиг совершеннолетия.':
+       result.error==='race'?'Модель этой расы пока не поддерживается в городе.':
+       result.error==='appearance'?'Герой найден. Игра пока не смогла передать его внешность.':
        result.error==='noclan'?'Нужно быть в клане.':
        result.error==='nohome'?'У клана пока нет доступной резиденции.':
        result.error==='pending'?'Герой найден. Модуль ещё готовит его внешность. Повторите вход через минуту.':
        result.error==='expired'?'Сеанс завершён. Возможно, герой вошёл в другой вкладке.':
        [401,403].includes(response.status)?'Twitch не подтвердил владельца героя.':'Связь с городом прервалась. Повторяю…';
-     throw Object.assign(Error(text),{status:response.status,reason:result.error});
+     throw Object.assign(Error(result.heroName?result.heroName+' · '+text:text),{status:response.status,reason:result.error});
    }
    return result;
  }

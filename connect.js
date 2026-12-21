@@ -5,13 +5,16 @@ const stateKey='bltclans.oauth.state';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const tell=text=>$('message').textContent=text;
 let place='home',tour,leaving=false,loading=false;
-let retryToken=null;
+let retryToken=null,retryTimer;
+function retryLabel(){
+ $('login').textContent=retryToken?(place==='amberford'?'Войти в Янтарный Брод':'Проверить героя ещё раз'):'Войти через Twitch';
+}
 const intro=$('message').textContent;
 const choices=[...$('places').querySelectorAll('button')];
 function choose(value){
  place=value==='amberford'?'amberford':'home';
  for(const b of choices)b.setAttribute('aria-pressed',String(b.dataset.place===place));
- tell(intro);
+ retryLabel();tell(intro);
 }
 for(const b of choices)b.onclick=()=>choose(b.dataset.place);
 function denied(reason){
@@ -26,7 +29,7 @@ function denied(reason){
 }
 function fail(error){
  if(leaving)return;
- loading=false;
+ loading=false;$('campaign').disabled=false;
  $('commands').hidden=$('status').hidden=true;
  $('gate').hidden=$('login').hidden=$('places').hidden=false;
  denied(error.reason);
@@ -34,11 +37,11 @@ function fail(error){
 }
 $('login').onclick=()=>{
  if(loading)return;
- if(retryToken&&place==='amberford'){
+ if(retryToken){
    const key=retryToken;retryToken=null;return enter(key).catch(fail);
  }
  const state=crypto.randomUUID();
- sessionStorage.setItem(stateKey,JSON.stringify({state,time:Date.now(),place}));
+ sessionStorage.setItem(stateKey,JSON.stringify({state,time:Date.now(),place,profile:$('campaign').value}));
  const params=new URLSearchParams({client_id:'jikzu97y2o467loo3th2ggw4ihi8xe',redirect_uri:redirect,
    response_type:'token',scope:'',state,force_verify:'true'});
  location.replace('https://id.twitch.tv/oauth2/authorize?'+params);
@@ -131,7 +134,25 @@ async function automatic(offer,signal){
    return bus;
  }catch(e){stop();throw e}
 }
-let statusRunning=false,mapChanged=false,lastProfile='';
+let statusRunning=false,mapChanged=false,presence;
+const campaignKey='bltclans.profile';
+const menu=$('campaign');
+const validProfile=id=>typeof id==='string'&&/^(rot|native|taom|mod-[a-z0-9-]{1,39})$/.test(id);
+function addProfile(id){
+ if(validProfile(id)&&![...menu.options].some(o=>o.value===id))menu.add(new Option(id.slice(4).replace(/-[a-f0-9]{10}$/i,'').toUpperCase(),id));
+}
+function restoreProfile(id){
+ if(!validProfile(id))return;
+ addProfile(id);menu.value=id;mapChanged=true;
+}
+function showSync(){
+ if(!presence)return;
+ const id=menu.value,label=menu.selectedOptions[0].textContent;
+ const stamp=presence.campaigns?.[id]??(id===presence.profile?presence.synced:null);
+ $('sync').textContent=stamp?label+' · Герои обновлены '+new Date(stamp).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}):
+   label+' · Ведущий ещё не синхронизировал героев этой кампании.';
+}
+try{restoreProfile(localStorage.getItem(campaignKey))}catch{}
 async function status(){
  if(statusRunning||$('gate').hidden)return;
  statusRunning=true;
@@ -141,14 +162,15 @@ async function status(){
    if(typeof info.online!=='boolean')throw Error();
    line.dataset.online=String(info.online);
    line.textContent=info.online?'Игра онлайн':'Игра офлайн';
-   $('sync').textContent=info.synced?'Последняя синхронизация сохранения · '+new Date(info.synced).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}):'Сохранение ещё не синхронизировано';
-   if(!mapChanged&&info.profile&&info.profile!==lastProfile&&/^(rot|native|taom|mod-[a-z0-9-]{1,39})$/.test(info.profile)){
-     lastProfile=info.profile;
-     const menu=$('campaign');
-     if(![...menu.options].some(o=>o.value===lastProfile))menu.add(new Option(lastProfile.slice(4,-11).toUpperCase(),lastProfile));
-     menu.value=lastProfile;selectMap();
+   presence=info;
+   for(const id of Object.keys(info.campaigns||{}))addProfile(id);
+   addProfile(info.profile);
+   if(!loading&&!mapChanged&&validProfile(info.profile)&&menu.value!==info.profile){
+     menu.value=info.profile;selectMap();
    }
+   showSync();
  }catch{
+   if(!presence)$('sync').textContent='Нет данных о синхронизации';
    delete line.dataset.online;line.textContent='Статус игры недоступен';
  }finally{statusRunning=false}
 }
@@ -170,21 +192,26 @@ async function selectMap(){
    link.href=url;link.removeAttribute('aria-disabled');link.textContent='Открыть ↗';
  }catch{if(seq===generation)link.textContent='Нет связи'}
 }
-$('campaign').onchange=()=>{mapChanged=true;selectMap()};
+menu.onchange=()=>{
+ mapChanged=true;
+ try{localStorage.setItem(campaignKey,menu.value)}catch{}
+ denied(null);choose('home');showSync();selectMap();
+};
 selectMap();status();
 setInterval(()=>{if(!document.hidden&&!$('gate').hidden){status();if(!$('map').hasAttribute('href'))selectMap()}},25000);
 async function enter(token){
- loading=true;
+ loading=true;menu.disabled=true;
  $('login').hidden=$('places').hidden=true;
  tell('Проверяем владельца героя в кампании…');
- const {stroll}=await import('./walk.js?v=10');
+ const {stroll}=await import('./walk.js?v=11');
  let bus;
- try{bus=tour=await stroll(place,token,automatic)}
+ try{bus=tour=await stroll(place,token,automatic,menu.value)}
  catch(e){
-   if(['noclan','nohome'].includes(e.reason)){
-     retryToken=token;setTimeout(()=>{retryToken=null},120000);
-     $('login').textContent='Войти в Янтарный Брод';
-   }else $('login').textContent='Войти через Twitch';
+   if(['noclan','nohome','empty','unowned','unsynced','pending','prisoner','inactive','child','race','appearance'].includes(e.reason)){
+     retryToken=token;clearTimeout(retryTimer);
+     retryTimer=setTimeout(()=>{retryToken=null;retryLabel()},120000);
+   }
+   retryLabel();
    throw e;
  }
  tell('Загружаем улицы и здания…');
@@ -201,6 +228,7 @@ async function begin(){
  if(!saved||saved.state!==params.get('state')||Date.now()-saved.time>600000)throw Error('Срок входа истёк. Начните заново.');
  const token=params.get('access_token');
  if(!token)throw Error('Вход через Twitch отменён.');
+ restoreProfile(saved.profile);selectMap();showSync();
  choose(saved.place);
  return enter(token);
 }
