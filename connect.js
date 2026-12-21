@@ -113,7 +113,7 @@ async function connect(token,original){
  pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')fail('Связь с игрой прервана.')};
  tell('Загружаем город…');
  bus.original=original;
- const {load}=await import('./town.js?v=8');
+ const {load}=await import('./town.js?v=8.2');
  await load(bus);
  if(!leaving){$('gate').hidden=true;$('status').hidden=false;$('status').textContent='Загрузка города…'}
 }
@@ -133,7 +133,7 @@ async function begin(){
  const {stroll}=await import('./walk.js?v=8.1');
  const bus=tour=await stroll(place,token);
  tell('Загружаем улицы и здания…');
- const {load}=await import('./town.js?v=8');
+ const {load}=await import('./town.js?v=8.2');
  try{await load(bus)}catch(e){bus.close();throw e}
  $('gate').hidden=true;
 }

@@ -140,8 +140,15 @@ export async function load(connection){
    }
    display=frame;waiting=null;
    const [x,y,z,a,b,v,w,h]=frame;
-   const d=260*Math.cos(b);
-   camera.position.set(x+Math.sin(a)*d,z+260*Math.sin(b),-y+Math.cos(a)*d);
+   // Orthographic zoom on portrait screens can put the near end of the
+   // ground plane behind the original eye. Retreat along the same sightline.
+   const distance=city?Math.max(260,55+v*.5/Math.tan(b)):260;
+   const d=distance*Math.cos(b);
+   if(city){
+     camera.far=distance*2+120;
+     world.fog.near=distance+50;world.fog.far=distance+173;
+   }
+   camera.position.set(x+Math.sin(a)*d,z+distance*Math.sin(b),-y+Math.cos(a)*d);
    camera.lookAt(x,z,-y);
    camera.top=v/2;camera.bottom=-v/2;camera.right=v*w/h/2;camera.left=-camera.right;
    camera.updateProjectionMatrix();camera.updateMatrixWorld();
