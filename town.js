@@ -1,5 +1,5 @@
 import * as T from './vendor/three.js';
-import {makeActor} from './avatars.js';
+import {makeActor} from './avatars.js?v=8';
 const $=id=>document.getElementById(id);
 let timeout;
 function hint(text,ms=2000){
@@ -17,7 +17,8 @@ function overviewSpan(scene,site,width,height,tilt){
  return Math.min(site.maxSpan||395,site.span*height/size);
 }
 export async function load(connection){
- const {palette,cells:source,revision,points,title,scene,camera:site}=await connection.json('scene');
+ const data=await connection.json('scene');
+ const {palette,cells:source,revision,points,title,scene,camera:site}=data;
  document.querySelector('h1').textContent=title||'Янтарный Брод';
  document.title=document.querySelector('h1').textContent+' · BLTClans';
  document.body.dataset.scene=scene||'blt_clans_amberford';
@@ -31,6 +32,20 @@ export async function load(connection){
  const gl=new T.WebGLRenderer({canvas:stage,alpha:true,antialias:true});
  const sun=new T.DirectionalLight(0xffe6c6,2.1);
  sun.position.set(-5.7,9.8,5.6);world.add(new T.HemisphereLight(0xfaf4ef,0xbca48e,1.66),sun);
+ const local=connection.local;
+ let city=null;
+ if(local||!connection.original){
+   try{
+     const style=scene?.replace(/^blt_clans_/,'');
+     if(!['vlandia','amberford','sturgia','empire'].includes(style))throw Error('Неизвестный город');
+     const pack=local?data:await (await fetch('./cities/'+style+'.json',{signal:AbortSignal.timeout(8500)})).json();
+     if(pack.scene!==scene||pack.revision!==revision)throw Error('Планировка города изменилась');
+     const buildings=new T.Group();
+     city=await (await import('./architecture.js')).landscape(pack,buildings,gl,sun);
+     world.add(buildings);world.fog=new T.Fog(0xb9c7ce,310,433);
+   }catch(e){if(local)throw e}
+ }
+ document.body.dataset.render=city?'webgl':'mission';
  function ring(radius,color){
    const o=new T.Mesh(new T.RingGeometry(radius-.028,radius,60),new T.MeshBasicMaterial({color,transparent:true,opacity:.88}));
    o.rotation.x=-Math.PI*.5;world.add(o);return o;
@@ -48,6 +63,7 @@ export async function load(connection){
  const people=new Map();
  function release(a){
    if(!a)return;
+   a.dispose?.();
    world.remove(a.root);
    a.root.traverse(n=>{
      if(!n.isMesh)return;
@@ -64,6 +80,7 @@ export async function load(connection){
      const model=await makeActor(await connection.json('actor/'+id),connection.read,palette);
      if(people.get(id)!==a){release(model);return}
      a.model=model;model.update(a.bones);world.add(model.root);
+     model.root.traverse(n=>{if(n.isMesh){n.castShadow=false;n.receiveShadow=!!city}});
      model.root.position.copy(a.p);
      if(id==='host')document.body.dataset.host='ready';
    }catch(e){hint('Не удалось загрузить героя. Повторяю…');a.retry=performance.now()+3500}
@@ -84,17 +101,17 @@ export async function load(connection){
    host=packet.host;
    $('watch').hidden=!host;
    $('emotion').disabled=$('stop').disabled=!!live&&!controller;
-   $('state').textContent=packet.paused?'Игра на паузе':live?(controller?'В городе · '+(guests.length+1):'Наблюдение · '+(guests.length+1)):'Резиденция клана';
+   $('state').textContent=local?packet.label:packet.paused?'Игра на паузе':live?(controller?'В городе · '+(guests.length+1):'Наблюдение · '+(guests.length+1)):'Резиденция клана';
    if(reset){gesture='';mark.visible=false;watching=!!host&&!controller}
    const present=new Set();
    main=null;leader=null;
-   for(const row of (host?[{slot:'host',pos:host,pose:'',bones:packet.bones},...guests]:[])){
+   for(const row of (host?[{slot:'host',pos:host,pose:'',bones:packet.bones},...guests]:local?guests:[])){
      const id=row.slot;present.add(id);
      const [x,y,z,yaw]=row.pos;
      let a=people.get(id);
      if(!a){a={p:new T.Vector3(x,z,-y),retry:0};people.set(id,a)}
      a.goal=new T.Vector3(x,z+.03,-y);
-     a.yaw=yaw;a.pose=row.pose;a.bones=row.bones;
+     a.yaw=yaw;a.pose=row.pose;a.bones=row.bones;a.motion=row.result==='walk'?'walk':row.pose||'idle';
      a.model?.update(row.bones);
      if(!a.model&&!a.loading&&performance.now()>a.retry)appearance(id,a);
      if(id==='host')leader=a;
@@ -110,27 +127,32 @@ export async function load(connection){
    document.body.dataset.mine=mine;
    document.body.dataset.live=live||'';
    document.body.dataset.people=people.size;
+   if(local)document.body.dataset.peerPose=guests[1]?.pose||'';
    document.body.dataset.loadedActors=[...people.values()].filter(a=>a.model).length;
  }
  connection.subscribe(receive);
  async function present(image){
    const frame=waiting;
-   const picture=await createImageBitmap(new Blob([image],{type:"image/jpeg"}));
-   ground.width=picture.width;ground.height=picture.height;
-   ctx.drawImage(picture,0,0);picture.close();display=frame;waiting=null;
+   if(!city){
+     const picture=await createImageBitmap(new Blob([image],{type:"image/jpeg"}));
+     ground.width=picture.width;ground.height=picture.height;
+     ctx.drawImage(picture,0,0);picture.close();
+   }
+   display=frame;waiting=null;
    const [x,y,z,a,b,v,w,h]=frame;
    const d=260*Math.cos(b);
    camera.position.set(x+Math.sin(a)*d,z+260*Math.sin(b),-y+Math.cos(a)*d);
    camera.lookAt(x,z,-y);
    camera.top=v/2;camera.bottom=-v/2;camera.right=v*w/h/2;camera.left=-camera.right;
    camera.updateProjectionMatrix();camera.updateMatrixWorld();
+   city?.(x,y,z,camera,v);
    if($('commands').hidden){
      $('commands').hidden=false;
      hint('Нажми на мостовую, чтобы идти. Потяни, чтобы повернуть камеру.',3600);
    }
  };
  function resize(){
-   gl.setPixelRatio(Math.min(1.6,devicePixelRatio));gl.setSize(innerWidth,innerHeight,false);dirty=true;
+   gl.setPixelRatio(Math.min(local?1.35:1.6,devicePixelRatio));gl.setSize(innerWidth,innerHeight,false);dirty=true;
  }
  resize();addEventListener('resize',resize);
  function request(t){
@@ -142,6 +164,7 @@ export async function load(connection){
      v=overviewSpan(scene,site,innerWidth,innerHeight,elevation);
    }else if(overview){x=0;y=-5;z=6;v=Math.min(395,Math.max(201,150*innerHeight/innerWidth))}
    const view=[x,y,z+.92,azimuth,elevation,v];
+   if(city){waiting=[...view,innerWidth,innerHeight];present();return}
    const hash=view.map(n=>n.toFixed(2)).join(',');
    if(dirty||last!==hash){
       idleAt=t+200;last=hash;dirty=false;
@@ -214,11 +237,16 @@ export async function load(connection){
  };
  let now=performance.now();
  function frame(t){
-   const dt=Math.min(.09,(t-now)/1000);now=t;
+   const elapsed=Math.max(0,(t-now)/1000),dt=Math.min(.09,elapsed);now=t;
+   connection.step?.(Math.min(400,elapsed));
    for(const a of people.values()){
       const distance=a.p.distanceTo(a.goal);
       a.p.lerp(a.goal,distance>4?1:Math.min(1,dt*14));
       if(a.model){
+        if(local&&a.playing!==a.motion){
+          a.playing=a.motion;
+          a.model.pose(a.motion).then(()=>{if(a===main)document.body.dataset.clip=a.motion}).catch(()=>hint('Анимация недоступна'));
+        }
         const root=a.model.root;root.position.copy(a.p);
         const turn=a.yaw-root.rotation.y;
         root.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,dt*12);

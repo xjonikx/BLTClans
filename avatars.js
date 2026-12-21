@@ -178,6 +178,17 @@ export function rigPlayer(rig){
   }
  };
 }
+const motionFiles={clap:'applauder',dance:'tavern_dance_norse',surprise:'convo_greeting_surprise',taunt:'taunts_5',
+  crouch:'crouch_idle',cheer:'cheering',walk:'walk_forward_unarmed',greet:'greetings_front_villager'};
+const motions=new Map();
+async function motion(key){
+ if(!Object.hasOwn(motionFiles,key))throw Error('Неизвестный жест');
+ if(!motions.has(key)){
+   const url='../BLTHouse/house3d/room/motion-anim_'+motionFiles[key]+'.glb';
+   motions.set(key,loader.loadAsync(url).then(model=>model.animations[0]).catch(e=>{motions.delete(key);throw e}));
+ }
+ return motions.get(key);
+}
 export async function makeActor(manifest,read,palette){
  const {msg,assets}=manifest;
  const loaded=await Promise.all(Object.entries(msg.parts.civilian).map(async([k,id])=>{
@@ -191,7 +202,24 @@ export async function makeActor(manifest,read,palette){
  const live=rigPlayer(rig);
  const mix=new T.AnimationMixer(hero.scene);
  const clip=hero.animations.find(c=>c.name.includes('idle'))||hero.animations[0];
- if(clip)mix.clipAction(clip).play();
+ let playing=clip&&mix.clipAction(clip).play(),current='idle',closed=false;
+ async function pose(key){
+   if(key===current||closed)return;
+   current=key;
+   let next;
+   try{next=key==='idle'?clip:await motion(key)}
+   catch(e){if(current===key){current='';await pose('idle');throw e}return}
+   if(closed||current!==key||!next)return;
+   playing?.fadeOut(.16);
+   playing=mix.clipAction(next).reset().fadeIn(.16).play();
+ }
  group.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false}});
- return {root,update:live.update,tick(dt){if(!live.tick(dt))mix.update(dt)}};
+ return {root,update:live.update,pose,dispose(){closed=true;mix.stopAllAction()},tick(dt){
+   if(live.tick(dt))return;
+   if(clip&&playing?.getClip()===clip&&clip.duration>1.3){
+     const edge=Math.min(.65,clip.duration*.21);
+     if(playing.time<edge||playing.time+dt>=clip.duration-edge)playing.time=edge;
+   }
+   mix.update(dt);
+ }};
 }

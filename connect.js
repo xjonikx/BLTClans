@@ -4,6 +4,16 @@ const $=id=>document.getElementById(id);
 const stateKey='bltclans.oauth.state';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const tell=text=>$('message').textContent=text;
+let place='vlandia';
+const intro=$('message').textContent,description=$('detail').textContent;
+function choose(value){
+ place=value;
+ $('graphics').hidden=place!=='live';
+ for(const b of $('places').children)b.setAttribute('aria-pressed',String(b.dataset.place===place));
+ tell(place==='live'?'Присоединитесь к ведущему, когда он посетит Янтарный Брод или резиденцию вашего клана.':intro);
+ $('detail').textContent=place==='live'?'Прямое соединение с Bannerlord · Нужна активная миссия':description;
+}
+for(const b of $('places').children)b.onclick=()=>choose(b.dataset.place);
 let pc,channel,leaving=false;
 function leave(){leaving=true;if(channel?.readyState==="open")channel.send(JSON.stringify({leave:true}));pc?.close()}
 function fail(text){
@@ -11,11 +21,12 @@ function fail(text){
  leaving=true;
  pc?.close();$('commands').hidden=$('status').hidden=true;
  $('gate').hidden=false;$('login').hidden=false;
+ $('places').hidden=$('detail').hidden=false;
  tell(text);
 }
 $('login').onclick=()=>{
  const state=crypto.randomUUID();
- sessionStorage.setItem(stateKey,JSON.stringify({state,time:Date.now()}));
+ sessionStorage.setItem(stateKey,JSON.stringify({state,time:Date.now(),place,original:$('original').checked}));
  const params=new URLSearchParams({client_id:'jikzu97y2o467loo3th2ggw4ihi8xe',redirect_uri:redirect,
    response_type:'token',scope:'',state,force_verify:'true'});
  location.replace('https://id.twitch.tv/oauth2/authorize?'+params);
@@ -69,7 +80,7 @@ function transport(ch){
    }
  };
 }
-async function connect(token){
+async function connect(token,original){
  $('login').hidden=true;tell('Проверяем владельца героя…');
  pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
  const ch=channel=pc.createDataChannel('city'),bus=transport(ch);
@@ -96,7 +107,8 @@ async function connect(token){
  ch.onclose=()=>fail('Связь с резиденцией завершена.');
  pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')fail('Связь с игрой прервана.')};
  tell('Загружаем город…');
- const {load}=await import('./town.js');
+ bus.original=original;
+ const {load}=await import('./town.js?v=8');
  await load(bus);
  if(!leaving){$('gate').hidden=true;$('status').hidden=false;$('status').textContent='Загрузка города…'}
 }
@@ -109,6 +121,15 @@ async function begin(){
  if(!saved||saved.state!==params.get('state')||Date.now()-saved.time>600000)throw Error('Срок входа истёк. Начните заново.');
  const token=params.get('access_token');
  if(!token)throw Error('Вход через Twitch отменён.');
- await connect(token);
+ choose(saved.place||'live');
+ $('places').hidden=$('detail').hidden=true;
+ if(place==='live')return connect(token,saved.original);
+ $('login').hidden=true;tell('Проверяем владельца героя в BLTHouse…');
+ const {stroll}=await import('./walk.js');
+ const bus=await stroll(place,token);
+ tell('Загружаем улицы и здания…');
+ const {load}=await import('./town.js?v=8');
+ try{await load(bus)}catch(e){bus.close();throw e}
+ $('gate').hidden=true;
 }
 begin().catch(e=>fail(e.message||'Ошибка подключения'));
